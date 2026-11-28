@@ -220,6 +220,12 @@ class SourceHygieneTest(unittest.TestCase):
                          ["sample_bldg_op.gml", "sample_tran_op.gml"])
         lod1 = json.loads(next((self.out / "build").glob("*-lod1.json")).read_text(encoding="utf-8"))
         self.assertEqual(lod1["source_crs"], "EPSG:4326")
+        receipt = self.out / "build/world/city-world-receipt.json"
+        frame = json.loads(receipt.read_text(encoding="utf-8"))["coordinate_frame"]
+        self.assertEqual(frame["horizontal_projection"], {
+            "type": "local_enu", "source_crs": "EPSG:4326",
+            "semi_major_m": 6378137.0, "inverse_flattening": 298.257223563,
+        })
 
     def test_buildings_of_two_crss_are_refused(self):
         mixed = self.out / "mixed"

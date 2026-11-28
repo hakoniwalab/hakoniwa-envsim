@@ -6,15 +6,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from geodesy import local_enu_projection
+
 
 class WorldFrameError(ValueError):
     pass
 
 
-def create_world_frame(terrain_receipt: dict) -> dict:
+def create_world_frame(terrain_receipt: dict, epsg: int | None = None) -> dict:
     center = terrain_receipt["center"]
     extent = terrain_receipt["half_extent_m"]
-    return {
+    frame = {
         "schema_version": 1,
         "origin": {
             "latitude": float(center["latitude"]),
@@ -31,6 +33,9 @@ def create_world_frame(terrain_receipt: dict) -> dict:
         },
         "altitude_reference": "source CityGML height (EPSG:6697 or EPSG:4326) minus origin.altitude_offset_m",
     }
+    if epsg is not None:
+        frame["horizontal_projection"] = local_enu_projection(epsg)
+    return frame
 
 
 def validate_world_frame(data: dict) -> dict:
