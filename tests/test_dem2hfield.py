@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -223,9 +225,22 @@ class DemToHeightfieldTest(unittest.TestCase):
   </geo:posList></geo:Triangle>
 </core:CityModel>''', encoding="utf-8")
             triangles = dem.extract_triangles(source, 35.0, 139.0, 100.0, 100.0)
+            subprocess.run([
+                sys.executable, str(SCRIPT), "--in", str(source),
+                "--out", str(source.with_name("terrain.xml")),
+                "--latitude", "35.0", "--longitude", "139.0",
+                "--uncovered-policy", "constant",
+            ], check=True, capture_output=True)
+            frame = json.loads(source.with_name("world-frame.json").read_text(encoding="utf-8"))
 
         self.assertEqual(len(triangles), 1)
         self.assertEqual(len(triangles[0]), 3)
+        self.assertEqual(frame["origin"]["latitude"], 35.0)
+        self.assertEqual(frame["origin"]["longitude"], 139.0)
+        self.assertEqual(frame["horizontal_projection"], {
+            "type": "local_enu", "source_crs": "EPSG:6697",
+            "semi_major_m": 6378137.0, "inverse_flattening": 298.257222101,
+        })
 
     def test_writes_mujoco_custom_binary_contract(self):
         with tempfile.TemporaryDirectory() as temporary:

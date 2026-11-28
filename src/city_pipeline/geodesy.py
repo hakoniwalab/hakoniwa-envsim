@@ -33,6 +33,16 @@ def epsg_label(epsg: int) -> str:
     return f"EPSG:{epsg}"
 
 
+def local_enu_projection(epsg: int) -> dict:
+    """Describe the horizontal projection at the frame's geographic origin."""
+    return {
+        "type": "local_enu",
+        "source_crs": epsg_label(epsg),
+        "semi_major_m": SEMI_MAJOR_M,
+        "inverse_flattening": SUPPORTED_CRS[epsg][1],
+    }
+
+
 def srs_code(srs_name: str) -> int | None:
     """The trailing EPSG code of a gml srsName (URN, URL or ``EPSG:n``)."""
     match = _SRS_CODE.search((srs_name or "").strip().rstrip("/"))

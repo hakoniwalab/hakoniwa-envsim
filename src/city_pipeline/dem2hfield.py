@@ -103,11 +103,16 @@ def _iter_pos_lists(path: Path, gml_prefix: str | None):
 
 
 def extract_triangles(path: Path, latitude: float, longitude: float, ns_m: float, ew_m: float):
+    triangles, _epsg = _extract_triangles(path, latitude, longitude, ns_m, ew_m)
+    return triangles
+
+
+def _extract_triangles(path: Path, latitude: float, longitude: float, ns_m: float, ew_m: float):
     west, south, east, north = geographic_bounds(latitude, longitude, ns_m, ew_m)
     triangles = []
     gml_prefix, intersects, epsg = _dem_header(path, west, south, east, north)
     if not intersects:
-        return []
+        return [], epsg
     for tokens in _iter_pos_lists(path, gml_prefix):
         values = [float(value) for value in tokens]
         if len(values) < 9 or len(values) % 3:
@@ -124,7 +129,7 @@ def extract_triangles(path: Path, latitude: float, longitude: float, ns_m: float
         enu = project_to_local_enu(points, latitude, longitude, epsg)
         # MuJoCo hfield axes: X=North, Y=-East, Z=Up.
         triangles.append(tuple((north_m, -east_m, altitude) for east_m, north_m, altitude in enu))
-    return triangles
+    return triangles, epsg
 
 
 def extract_sources_parallel(
@@ -146,15 +151,15 @@ def extract_sources_parallel(
                 }, separators=(",", ":")),
                 flush=True,
             )
-            results.append(extract_triangles(source, latitude, longitude, ns_m, ew_m))
+            results.append(_extract_triangles(source, latitude, longitude, ns_m, ew_m))
         return results
 
-    results: list[list | None] = [None] * len(sources)
+    results = [([], None) for _ in sources]
     effective_workers = min(workers, len(sources))
     with concurrent.futures.ProcessPoolExecutor(max_workers=effective_workers) as executor:
         futures = {
             executor.submit(
-                extract_triangles, source, latitude, longitude, ns_m, ew_m,
+                _extract_triangles, source, latitude, longitude, ns_m, ew_m,
             ): (index, source)
             for index, source in enumerate(sources)
         }
@@ -183,11 +188,11 @@ def extract_sources_parallel(
                     "[HAKO_PROGRESS] " + json.dumps({
                         "phase": "terrain_extract", "current": completed,
                         "total": len(sources), "source": source.name,
-                        "triangle_count": len(results[index]),
+                        "triangle_count": len(results[index][0]),
                     }, separators=(",", ":")),
                     flush=True,
                 )
-    return [result if result is not None else [] for result in results]
+    return results
 
 
 def source_paths(source: Path) -> list[Path]:
@@ -764,6 +769,7 @@ def main() -> int:
         help="with --uncovered-policy constant, build flat ground when there is no DEM at all "
              "(hako.py passes it only for local CityGML without a DEM)",
     )
+    parser.add_argument("--selection", type=Path, help="LOD1 selection providing the CRS for a flat World")
     parser.add_argument(
         "--workers", type=int, default=min(2, os.cpu_count() or 1),
         help="parallel DEM source extraction processes (default: up to 2)",
@@ -804,9 +810,16 @@ def main() -> int:
         args.east_west + extraction_margin,
         args.workers,
     )
-    triangles = [triangle for result in extracted for triangle in result]
+    triangles = [triangle for result, _epsg in extracted for triangle in result]
     if not triangles and sources:
         raise DemError("PLATEAU DEM contains no triangle intersecting the requested range")
+    source_crs = {epsg for result, epsg in extracted if result}
+    if not sources and args.selection is not None:
+        # Without a DEM, the selected buildings establish the horizontal frame.
+        selection = json.loads(args.selection.read_text(encoding="utf-8"))
+        if selection["polygons"]:
+            source_crs = {srs_code(label) for label in selection["source_crs"].split(",")}
+    epsg = next(iter(source_crs)) if len(source_crs) == 1 else None
     nrow, ncol, samples, gap_report = sample_heightfield(
         triangles,
         args.north_south,
@@ -880,7 +893,7 @@ def main() -> int:
     world_frame_path = args.out.with_name("world-frame.json")
     receipt["world_frame"] = str(world_frame_path.resolve())
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    write_world_frame(world_frame_path, create_world_frame(receipt))
+    write_world_frame(world_frame_path, create_world_frame(receipt, epsg))
     print(f"OK: {nrow}x{ncol} hfield, triangles={len(triangles)}, altitude={minimum:.3f}..{maximum:.3f}")
     print(f"OK: MJCF: {args.out}")
     print(f"OK: receipt: {receipt_path}")

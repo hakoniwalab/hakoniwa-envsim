@@ -606,6 +606,7 @@ def _convert(
         _run([
             sys.executable, str(PIPELINE / "dem2hfield.py"),
             "--in", str(source_root), "--out", str(terrain_xml),
+            "--selection", str(lod1),
             "--latitude", str(cfg["selection"]["center"]["latitude"]),
             "--longitude", str(cfg["selection"]["center"]["longitude"]),
             "--north-south", str(cfg["selection"]["half_extent_m"]["north_south"]),
