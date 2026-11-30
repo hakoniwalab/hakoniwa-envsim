@@ -49,8 +49,10 @@ Overpassのクエリ（`{s},{w},{n},{e}`はbbox）：
 );
 out body;
 >;
-out skel qt;
+out body qt;
 ```
+
+参照するノードも `out body` で取ります。道路の上のノードのタグ（`highway=traffic_signals`、`railway=level_crossing` など）を `map.json` に残し、保存したデータから道路網（信号・踏切を含む）を作り直せるようにするためです。CityGML への変換は、ノードの座標だけを使います。
 
 ## 2. 座標参照系と座標
 
