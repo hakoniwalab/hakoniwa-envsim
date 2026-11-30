@@ -134,7 +134,7 @@ def _nest(outers: list[list], inners: list[list], notes: list[str] | None = None
 
 def features_from_overpass(data: dict) -> list[Feature]:
     """Buildings (closed ways, multipolygon relations with their courtyards) and
-    roads (highway ways) from Overpass API JSON (``out body; >; out skel qt;``)."""
+    roads (highway ways) from Overpass API JSON (``out body; >; out body qt;``)."""
     if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
         raise OsmConversionError("Overpass JSON must have an elements list")
     nodes, ways = {}, {}
@@ -230,7 +230,7 @@ def overpass_query(box: Box) -> str:
     area = f"{box.south},{box.west},{box.north},{box.east}"
     return (f"[out:json][timeout:{OVERPASS_TIMEOUT_S - 10}];\n"
             f"(\n  way[\"building\"]({area});\n  relation[\"building\"][\"type\"=\"multipolygon\"]({area});\n"
-            f"  way[\"highway\"]({area});\n);\nout body;\n>;\nout skel qt;")
+            f"  way[\"highway\"]({area});\n);\nout body;\n>;\nout body qt;")
 
 
 def fetch_overpass(box: Box, endpoint: str | None = None) -> dict:
