@@ -164,6 +164,12 @@ brid LOD3/LOD2 CityGML (EPSG:6697, 3D)
 最大100件のpolygon IDを`bridges-glb-receipt.json`へ記録します。Dataset Validatorは
 橋梁について `bridge_visualization` と `bridge_collision` を別々に報告します。
 
+表示用GLBから特定の面区分を外す場合は、`bridge2glb.py`へ
+`--exclude-surface OuterFloorSurface`を指定します。このオプションは繰り返し指定でき、
+指定しなければ従来どおり全ての面を含めます。受領書の`excluded_surfaces`には指定した
+面区分と除外したpolygon数、`excluded_polygon_count`にはその合計を記録します。
+この指定は表示用GLBだけに作用し、橋面collisionの生成には作用しません。
+
 Physics側は`brid:OuterFloorSurface`（橋ごとにLOD3、無ければLOD2）のうち、設定した最大傾斜以下の面だけを
 通行可能な橋面候補として扱います。各source polygonをtriangulateし、source XYZを
 上面に保ったまま負Z方向へ薄く押し出した独立convex meshを生成します。
