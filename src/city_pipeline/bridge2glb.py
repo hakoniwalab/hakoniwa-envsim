@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 import xml.sax
 from collections import defaultdict
 from pathlib import Path
+from typing import Iterable
 
 import numpy as np
 import trimesh
@@ -177,7 +178,19 @@ def _append(batch, vertices, faces):
     batch["faces"].extend((face + offset).tolist() for face in faces)
 
 
-def _extract_geometry(path, colors, frame, batches, epsg=6697):
+def _surface_type(stack: list[ET.Element]) -> str | None:
+    """Return the nearest bridge surface or construction-element type."""
+    prefix = f"{{{BRID}}}"
+    for ancestor in reversed(stack[:-1]):
+        if ancestor.tag.startswith(prefix):
+            local_name = ancestor.tag.removeprefix(prefix)
+            if ((local_name[:1].isupper() and local_name.endswith("Surface"))
+                    or local_name == "BridgeConstructionElement"):
+                return local_name
+    return None
+
+
+def _extract_geometry(path, colors, frame, batches, epsg=6697, exclude_surfaces=frozenset()):
     origin = frame["origin"]
     extent = frame["half_extent_m"]
     latitude = float(origin["latitude"])
@@ -189,6 +202,7 @@ def _extract_geometry(path, colors, frame, batches, epsg=6697):
     polygon_count = triangle_count = material_count = fallback_count = 0
     rejected_polygon_count = 0
     rejected_polygon_ids: list[str] = []
+    excluded_polygon_counts = {name: 0 for name in sorted(exclude_surfaces)}
     stack: list[ET.Element] = []
     lod3_depth = lod2_depth = 0
     polygon_depth = 0
@@ -214,6 +228,15 @@ def _extract_geometry(path, colors, frame, batches, epsg=6697):
             if lod:
                 parsed = _polygon_rings(element)
                 if parsed and _in_range(parsed[0][1], latitude, longitude, ns_m, ew_m, epsg):
+                    surface_type = _surface_type(stack)
+                    if surface_type in exclude_surfaces:
+                        excluded_polygon_counts[surface_type] += 1
+                        polygon_depth -= 1
+                        if len(stack) >= 2:
+                            stack[-2].remove(element)
+                        element.clear()
+                        stack.pop()
+                        continue
                     rings = [
                         _glb_points(points, latitude, longitude, altitude_offset, epsg)
                         for _, points in parsed
@@ -260,6 +283,7 @@ def _extract_geometry(path, colors, frame, batches, epsg=6697):
         "fallback_polygon_count": fallback_count,
         "rejected_polygon_count": rejected_polygon_count,
         "rejected_polygon_ids": rejected_polygon_ids,
+        "excluded_polygon_counts": excluded_polygon_counts,
     }
 
 
@@ -269,7 +293,11 @@ def convert(
     output: Path,
     receipt_path: Path | None = None,
     allow_empty: bool = False,
+    exclude_surfaces: Iterable[str] = (),
 ) -> dict:
+    excluded_surface_names = frozenset(exclude_surfaces)
+    if any(not name for name in excluded_surface_names):
+        raise BridgeGlbError("excluded bridge surface names must not be empty")
     frame = load_world_frame(world_frame_path)
     sources = bridge_source_paths(source)
     batches = defaultdict(lambda: {"vertices": [], "faces": []})
@@ -277,15 +305,22 @@ def convert(
         "bridge_ids": set(), "bridge_lods": {}, "polygon_count": 0, "triangle_count": 0,
         "material_polygon_count": 0, "fallback_polygon_count": 0,
         "rejected_polygon_count": 0, "rejected_polygon_ids": [],
+        "excluded_polygon_counts": {name: 0 for name in sorted(excluded_surface_names)},
     }
     for path in sources:
         epsg = validate_bridge_crs(path)
-        result = _extract_geometry(path, material_colors(path), frame, batches, epsg)
+        result = _extract_geometry(
+            path, material_colors(path), frame, batches, epsg,
+            exclude_surfaces=excluded_surface_names,
+        )
         totals["bridge_ids"].update(result.pop("bridge_ids"))
         totals["bridge_lods"].update(result.pop("bridge_lods"))
         for key, value in result.items():
             if key == "rejected_polygon_ids":
                 totals[key].extend(value[:max(0, 100 - len(totals[key]))])
+            elif key == "excluded_polygon_counts":
+                for surface_type, count in value.items():
+                    totals[key][surface_type] += count
             else:
                 totals[key] += value
 
@@ -310,6 +345,11 @@ def convert(
         "fallback_polygon_count": totals["fallback_polygon_count"],
         "rejected_polygon_count": totals["rejected_polygon_count"],
         "rejected_polygon_ids": totals["rejected_polygon_ids"],
+        "excluded_surfaces": [
+            {"surface_type": name, "polygon_count": totals["excluded_polygon_counts"][name]}
+            for name in sorted(excluded_surface_names)
+        ],
+        "excluded_polygon_count": sum(totals["excluded_polygon_counts"].values()),
         "fallback_rgba": list(DEFAULT_RGBA),
     }
     if not batches:
@@ -350,10 +390,15 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--allow-empty", action="store_true")
+    parser.add_argument(
+        "--exclude-surface", action="append", default=[], metavar="TYPE",
+        help="omit polygons below this bridge surface type; may be repeated",
+    )
     args = parser.parse_args()
     try:
         receipt = convert(
-            args.source, args.world_frame, args.out, args.receipt, args.allow_empty
+            args.source, args.world_frame, args.out, args.receipt, args.allow_empty,
+            exclude_surfaces=args.exclude_surface,
         )
         if receipt["status"] == "not_available":
             print("INFO: no LOD3 or LOD2 bridge data; bridge GLB was omitted")
