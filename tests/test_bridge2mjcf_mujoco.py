@@ -1,4 +1,4 @@
-"""MuJoCo 3.9.x bridge collision acceptance test.
+"""MuJoCo 4.2.x bridge collision acceptance test.
 
 Set MUJOCO_ROOT to an unpacked MuJoCo distribution.  The ordinary unit suite
 skips this native integration test when that external runtime is unavailable.
@@ -88,7 +88,7 @@ class BridgeMuJoCoAcceptanceTest(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(top_result.returncode, 0, top_result.stdout + top_result.stderr)
-            self.assertIn("MuJoCo 3.9.", top_result.stdout)
+            self.assertIn("MuJoCo 4.2.", top_result.stdout)
 
     def test_wall_mode_roof_contacts_over_footprint_and_preserves_concavity(self):
         with tempfile.TemporaryDirectory() as temporary:
